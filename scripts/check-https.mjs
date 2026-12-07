@@ -9,23 +9,30 @@ const cases = [
 ];
 const results = [];
 for (const batch of Array.from({ length: Math.ceil(cases.length / 4) }, (_, i) => cases.slice(i * 4, i * 4 + 4))) {
-  results.push(...await Promise.all(batch.map(async ({ path, status }) => {
-    const https = new URL(path, site).href;
-    const http = https.replace(/^https:/, "http:");
-    try {
-      const source = await fetch(http, { redirect: "manual", signal: AbortSignal.timeout(10000) });
-      const location = source.headers.get("location");
-      await source.body?.cancel();
-      const target = await fetch(https, { redirect: "manual", signal: AbortSignal.timeout(10000) });
-      await target.body?.cancel();
-      return {
-        http, status: source.status, location, httpsStatus: target.status,
-        ok: [301, 308].includes(source.status) && location === https && target.status === status,
-      };
-    } catch (error) {
-      return { http, ok: false, error: error.message };
-    }
-  })));
+  results.push(
+    ...(await Promise.all(
+      batch.map(async ({ path, status }) => {
+        const https = new URL(path, site).href;
+        const http = https.replace(/^https:/, "http:");
+        try {
+          const source = await fetch(http, { redirect: "manual", signal: AbortSignal.timeout(10000) });
+          const location = source.headers.get("location");
+          await source.body?.cancel();
+          const target = await fetch(https, { redirect: "manual", signal: AbortSignal.timeout(10000) });
+          await target.body?.cancel();
+          return {
+            http,
+            status: source.status,
+            location,
+            httpsStatus: target.status,
+            ok: [301, 308].includes(source.status) && location === https && target.status === status,
+          };
+        } catch (error) {
+          return { http, ok: false, error: error.message };
+        }
+      }),
+    )),
+  );
 }
 console.log(JSON.stringify({ checkedAt: new Date().toISOString(), results }, null, 2));
 if (results.some(({ ok }) => !ok)) process.exitCode = 1;

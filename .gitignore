@@ -4,3 +4,5 @@ dist
 .wrangler
 .playwright-cli
 output
+playwright-report
+test-results

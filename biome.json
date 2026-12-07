@@ -1,0 +1,32 @@
+{
+  "files": {
+    "includes": [
+      "src/**",
+      "scripts/**",
+      "test/**",
+      "!**/*.astro",
+      "!!**/dist",
+      "!!**/.astro",
+      "!!**/.wrangler",
+      "!!**/output",
+      "!!**/.playwright-cli",
+      "!**/worker-configuration.d.ts"
+    ]
+  },
+  "formatter": {
+    "indentStyle": "space",
+    "lineWidth": 120
+  },
+  "linter": {
+    "rules": {
+      "preset": "recommended",
+      "complexity": {
+        "noImportantStyles": "off"
+      },
+      "style": {
+        "noDescendingSpecificity": "off",
+        "noNonNullAssertion": "off"
+      }
+    }
+  }
+}

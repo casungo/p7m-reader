@@ -1,12 +1,28 @@
-import { readFileSync, writeFileSync, copyFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 
 // Run from the project root. Requires librsvg (rsvg-convert) and DejaVu Sans fonts.
-const mark = readFileSync("public/icon.svg", "utf8")
-  .replace(/<svg[^>]*>/, '<svg x="76" y="58" width="64" height="64" viewBox="0 0 512 512">');
+const mark = readFileSync("public/icon.svg", "utf8").replace(
+  /<svg[^>]*>/,
+  '<svg x="76" y="58" width="64" height="64" viewBox="0 0 512 512">',
+);
 const variants = [
-  { source: "og-image.svg", image: "og-p7m-pdf.png", lines: ["Open P7M files.", "Extract your PDF."], privacy: "No upload. No account.", action: "OPEN &amp; EXTRACT", formats: "PDF · XML · Images" },
-  { source: "og-image-it.svg", image: "og-p7m-pdf-it.png", lines: ["Apri file P7M.", "Estrai il tuo PDF."], privacy: "Nessun upload. Nessun account.", action: "APRI ED ESTRAI", formats: "PDF · XML · Immagini" },
+  {
+    source: "og-image.svg",
+    image: "og-p7m-pdf.png",
+    lines: ["Open P7M files.", "Extract your PDF."],
+    privacy: "No upload. No account.",
+    action: "OPEN &amp; EXTRACT",
+    formats: "PDF · XML · Images",
+  },
+  {
+    source: "og-image-it.svg",
+    image: "og-p7m-pdf-it.png",
+    lines: ["Apri file P7M.", "Estrai il tuo PDF."],
+    privacy: "Nessun upload. Nessun account.",
+    action: "APRI ED ESTRAI",
+    formats: "PDF · XML · Immagini",
+  },
 ];
 for (const { source, image, lines, privacy, action, formats } of variants) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
@@ -28,9 +44,9 @@ for (const { source, image, lines, privacy, action, formats } of variants) {
     <text x="966" y="549" text-anchor="middle" font-size="17" fill="#637382">${formats}</text>
   </g>
 </svg>`;
-  writeFileSync(`public/${source}`, svg + "\n");
+  writeFileSync(`public/${source}`, `${svg}\n`);
   const result = spawnSync("rsvg-convert", ["--output", `public/${image}`, `public/${source}`], { stdio: "inherit" });
-  if (result.error || result.status !== 0) throw result.error ?? new Error("librsvg could not render " + source);
+  if (result.error || result.status !== 0) throw result.error ?? new Error(`librsvg could not render ${source}`);
 }
 // Keep the previously shared image URL working.
 copyFileSync("public/og-p7m-pdf.png", "public/og-image.png");
