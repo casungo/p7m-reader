@@ -1,53 +1,48 @@
 # PRD — P7M Reader
 
-Data audit: 2026-08-12
-Stato: prodotto web pubblico v1.4.1; flusso demo reale verificato, compatibilità utenti non misurata.
+Aggiornato il 7 dicembre 2026. La release pubblica più recente documentata è
+`v1.4.3`, distribuita il 4 ottobre 2026. Il lavoro corrente mantiene la versione
+`1.4.3` in `package.json` e include le estensioni locali descritte qui sotto,
+in attesa di una release.
 
 ## Intento
 
-- Utenti: persone che devono estrarre e leggere il contenuto di un file `.p7m` senza caricarlo a un server.
-- Job principale: aprire una busta PKCS#7, mostrare PDF/XML/immagini o scaricare il binario, mantenendo chiaro che non si verifica la validità legale della firma.
-- Non-obiettivi: verifica di integrità/revoca/marca temporale, validazione legale, account, upload server-side o promessa di supportare ogni dimensione/browser.
+P7M Reader permette a chi riceve un file `.p7m` di aprire la busta PKCS#7,
+leggere il documento incorporato o scaricarlo, senza creare un account.
+L'estrazione avviene nel browser. L'app mostra i dati leggibili della busta
+senza verificare integrità della firma, revoca, marche temporali o validità
+legale. Il PDF è disponibile quando è già incluso nella busta. L'app non
+converte XML in PDF.
 
-## Maturità attuale
+## Capacità del repository
 
-### Capacità del repository
+- Estrazione in un Web Worker da buste DER, Base64 e PEM, anche annidate.
+  I dettagli della busta distinguono i firmatari dalle CA incluse e mostrano
+  i dati dichiarati quando disponibili.
+- Anteprime PDF, XML, immagini e testo. TIFF, ZIP, documenti Office e ODT
+  riconosciuti si scaricano con l'estensione identificata. Gli altri contenuti
+  si scaricano come binari.
+- Anteprima XML formattata e copia dell'originale. Per FatturaPA l'app mostra
+  un riepilogo non verificato e scarica gli allegati incorporati in Base64.
+- Apertura multipla da selettore, trascinamento o incolla, chiusura per scheda
+  e ZIP locale dei documenti ancora aperti. Il PDF si può aprire separatamente
+  su mobile e scaricare con il nome estratto.
+- Demo, 14 lingue, File Handling e Web Share Target dove supportati. La build
+  prepara la cache con pagine, parser e demo per l'uso offline al termine
+  dell'installazione del service worker nella prima visita online.
 
-La versione `1.4.1` implementa estrazione locale anche annidata, Web Worker, anteprima PDF/XML/PNG/JPEG/GIF, download, metadati certificato dichiarati, PWA/offline, demo, 14 lingue, File Handling e Share Target. I limiti legali e di privacy sono documentati; test e build sono presenti.
+Il [README](README.md) descrive i formati, i comandi e il comportamento delle
+metriche e di Web Share Target.
 
-### Evidenza d’uso reale
+## Evidenza pubblica e compatibilità
 
-`https://p7mreader.eu/` ha restituito 200. In una sessione browser read-only il file demo è stato aperto, estratto in `comune-ceva.pdf`, mostrato in anteprima e scaricato; l’interfaccia mostrava firmatari/dati del certificato e l’avvertenza che la firma non è verificata. Questo dimostra il percorso demo, non la compatibilità generale.
+Per `v1.4.3` la verifica del 4 ottobre 2026 ha coperto le 14 pagine, le immagini
+social e la risposta 404. La verifica del 5 ottobre ha confermato i redirect
+pubblici dopo la modifica alla configurazione Cloudflare. I risultati sono
+documentati nell'[audit SEO](docs/seo-audit-2026-10-04.md) e in
+[AGENTS.md](AGENTS.md).
 
-## Stato del lavoro
-
-- Completato: release pubblica, estrazione/anteprima/download locale, demo e copy sui limiti.
-- Attivo: manutenzione e raccolta di failure report per browser/formati.
-- Bloccato: nessun blocker del repository osservato; la validazione legale resta fuori scope per definizione.
-- Congelato/indeciso: nuove promesse di formato o validità richiedono fixture e limiti espliciti.
-
-## Prossima azione / decisione owner
-
-Raccogliere casi di compatibilità per browser, dispositivi e formati P7M mantenendo invariata la distinzione tra estrazione e verifica legale.
-
-## Audit anti-slop
-
-### Testo
-
-Nessun difetto confermato con la soglia; la limitazione “strumento di estrazione, non di verifica” è precisa e visibile.
-
-### Codice
-
-Nessun difetto anti-slop confermato con la soglia. Worker, test sui campioni e pubblicazione release-only sono comportamenti motivati.
-
-### Design
-
-Nessun difetto confermato con la soglia. La gerarchia del flusso demo e l’avvertenza legale sostengono il job principale.
-
-## Fonti di evidenza
-
-- [AGENTS.md](AGENTS.md)
-- [README.md](README.md)
-- [CHANGELOG.md](CHANGELOG.md)
-- `src/`, `test/`, `samples/`, `.github/workflows/release.yml`
-- Controllo live read-only: [p7mreader.eu](https://p7mreader.eu/), 200 il 2026-08-12; solo estrazione demo.
+Il controllo browser del 12 agosto 2026 ha aperto il P7M demo, mostrato ed
+esportato `comune-ceva.pdf` e visualizzato l'avviso sulla firma. La
+compatibilità generale con browser, dispositivi e varianti delle buste resta
+da misurare. Usare campioni riproducibili per documentare i casi segnalati.

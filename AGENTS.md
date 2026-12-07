@@ -3,7 +3,7 @@
 ## Product
 
 P7M Reader (`p7mreader.eu`) extracts embedded content from `.p7m` files entirely in the
-browser. It previews PDF, XML, PNG, JPEG and GIF files and downloads unknown
+browser. It previews PDF, XML, raster images and text, and downloads unrecognized
 content as binary. It does **not** verify signature integrity, revocation,
 timestamps or legal validity; never claim otherwise.
 
@@ -14,32 +14,47 @@ belongs beside the preview on desktop, not below it.
 
 ## Architecture
 
-- `src/components/ReaderPage.astro`: complete page, UI flow and client rendering.
+- `src/components/ReaderPage.astro`: static page and document card template.
+- `src/client/`: reader interaction, preview rendering, XML formatting and the
+  reusable parser worker connection.
 - `src/i18n.ts`: locale routes and translated copy.
 - `src/pages/index.astro` and `src/pages/[lang]/[slug].astro`: static routes.
-- `src/lib/p7m.ts`: content detection and extracted filenames; keep it free of
-  `node-forge` so the main bundle stays small.
-- `src/lib/unpack-p7m.ts`: PKCS#7 parsing with `node-forge`.
+- `src/lib/p7m.ts`: content detection, filenames and best-effort PDF metadata.
+  Keep it free of `node-forge`.
+- `src/lib/unpack-p7m.ts`: PKCS#7 parsing with `node-forge`. Supports DER,
+  Base64 and PEM, with up to five envelope layers.
+- `src/lib/zip.ts`: ZIP and document format detection, and local batch archive
+  creation.
 - `src/workers/p7m.worker.ts`: parsing off the main browser thread.
-- `src/worker.ts`: Cloudflare assets plus anonymous `opened`/`failed` metrics.
-- `public/service-worker.js`: offline cache, including the hashed parser worker.
-- `test/p7m.test.ts`: smallest regression suite using both real sample files.
+- `src/worker.ts`: anonymous `opened`/`failed` metrics, the share-target
+  fallback and security headers for asset responses routed through the Worker.
+- `astro.config.mjs`: generates the versioned precache list from locale pages
+  and built assets, including the parser worker and demo.
+- `public/service-worker.js`: precaches the build on install and handles
+  local file sharing.
+- `test/`: Node regression tests including both real P7M samples, plus
+  Playwright browser tests configured in `playwright.config.ts`.
 
-Files never leave the browser. Metrics contain only `opened` or `failed`, use no
-cookies, and are skipped offline. There is intentionally no file-size limit.
+Extraction and previews stay in the browser. Metrics contain only `opened` or
+`failed`, use no cookies, and are skipped offline. There is intentionally no
+application file-size limit.
 
 ## Commands
 
 ```sh
 pnpm test
+pnpm lint
 pnpm build
+pnpm exec playwright install chromium
+pnpm test:e2e
 pnpm wrangler dev
-pnpm wrangler deploy
 ```
 
 `pnpm build` runs tests and `astro check`, builds, then checks the generated SEO
-with `pnpm check:seo`. For browser QA, test
-both sample P7Ms, an invalid file, reset, mobile layout and offline reopening.
+with `pnpm check:seo`. Playwright runs against that build using Astro preview.
+`.github/workflows/ci.yml` runs lint, build and Chromium tests on pull requests
+and pushes to `main`. For manual QA, cover both samples, invalid files, batch
+actions, mobile PDF and offline reopening before the parser has been used.
 
 ## Working rules
 
@@ -72,14 +87,23 @@ Current product state:
   reads that changelog entry for its compact release menu.
 - `p7mreader.eu` is declared as a custom-domain route in `wrangler.jsonc`; keep
   that binding with the renamed `p7m-reader` Worker.
-- Production deploys run only when a GitHub Release is published. Pushes are
-  for source control; preview unreleased changes locally.
+- Publishing a GitHub Release triggers deployment. `release.yml` also supports
+  manual deployment of a matching tagged version. Preview unreleased changes
+  locally.
 - File actions live with the open document. Its bar shows container type,
-  extracted content type, original size and signer count.
+  extracted content type, original size and signer count. A new selection replaces
+  the current batch. File drops work across the page and paste accepts
+  `.p7m` files. Closing a card removes only its document. Offer the ZIP when
+  at least two documents remain.
+- Separate signer certificates from embedded CA certificates. Names, issuers,
+  validity periods, signing times and nested envelope counts are unverified
+  details read from the bundle.
+- XML previews keep the original document available for copying and downloading.
+  FatturaPA fields and attachments come from the XML and are unverified. HTML
+  and SVG are previewed as text.
 - The fixed desktop sidebar must fit without its own scrollbar at 1440×900.
-- The native browser PDF viewer remains intentional. Consider PDF.js only when
-  custom controls become a real requirement; it adds bundle and maintenance.
-- The brand mark is the local document-and-seal SVG in `public/icon.svg`.
+- Use the native browser PDF viewer and the mobile open-in-new-tab fallback.
+  Consider PDF.js only if the product needs custom controls.
 - The release menu shows “Novità” only for the first 14 days after the changelog
   date.
 - Dark mode uses the existing CSS tokens and a small persisted theme toggle;
@@ -158,12 +182,13 @@ Current product state:
   keep that intervention date separate from the code deploy. Python urllib UA received 403/1010;
   curl and the tested search/social UA strings received 200. Check account
   rules only with separate authorization; UA checks do not prove real bot IP access.
-- Release 1.4.3 refreshes the offline cache to `p7m-reader-v10` so the new
-  locale shells and hashed assets are installed together.
-- The PWA caches every locale shell and accepts shared `.p7m` files through a
-  local service-worker handoff. Key each handoff with an unguessable token and
-  consume it once; never route shared file bytes through the Worker or another
-  server.
+- Keep all locale pages, the parser worker and the demo in the build-time
+  precache. Offline reopening starts once service-worker installation finishes.
+- Keep Web Share Target processing in the service worker and consume local
+  handoffs once using an unguessable token. If `POST /share-target` reaches
+  Cloudflare, discard its body without reading or storing it and redirect to
+  the reader with an explanation. Keep this route configured to reach the
+  Worker first.
 - Astro 7 is intentional. TypeScript stays on 6 until `astro check` supports
   TypeScript 7's compiler API.
 

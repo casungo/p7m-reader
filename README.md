@@ -1,8 +1,8 @@
 # P7M Reader
 
 [P7M Reader](https://p7mreader.eu) apre i file `.p7m`, estrae il documento
-contenuto e lo mostra direttamente nel browser. I file non vengono caricati su
-un server e non serve creare un account.
+contenuto e lo mostra direttamente nel browser. Per estrarre il documento non
+serve caricare il file su un server o creare un account.
 
 > P7M Reader è uno strumento di estrazione, non di verifica. Mostra i dati
 > leggibili dei certificati, ma non verifica integrità della firma, revoca,
@@ -10,42 +10,61 @@ un server e non serve creare un account.
 
 ## Funzionalità
 
-- estrazione locale di buste PKCS#7, anche annidate;
-- anteprima di PDF, XML, PNG, JPEG e GIF;
-- download dei contenuti non riconosciuti come file binari;
-- visualizzazione di nome e periodo di validità dichiarato dei certificati;
-- lettura best-effort dei metadati PDF non compressi;
-- apertura di più file nella stessa sessione;
-- file P7M demo per provare subito il flusso;
-- interfaccia e pagine SEO statiche in 14 lingue;
-- tema chiaro e scuro;
-- riapertura offline dopo la prima visita;
-- apertura dei `.p7m` dal file manager quando la PWA è installata in un browser
-  Chromium desktop che supporta File Handling.
-- ricezione dei `.p7m` dal menu Condividi sui browser installabili che supportano
-  Web Share Target.
+- Estrazione locale di buste PKCS#7 in DER, Base64 o PEM (`PKCS7` o `CMS`),
+  fino a cinque livelli di annidamento. L'estrazione richiede un documento
+  incorporato in una busta non cifrata.
+- Certificati dei firmatari distinti dai certificati delle autorità di
+  certificazione (CA) inclusi nella busta. L'app mostra i nomi, il periodo di
+  validità dichiarato, l'emittente e la data di firma dichiarata quando
+  disponibili, oltre al numero di livelli per le buste annidate. Tutti questi
+  dati derivano dal contenuto della busta e sono mostrati senza verifica.
+- Apertura di più file con il selettore, trascinamento sull'intera pagina o
+  incolla di file `.p7m`. Ogni scheda si chiude singolarmente. Con almeno due
+  documenti aperti, l'app crea localmente uno ZIP dei documenti ancora visibili.
+  Una nuova selezione sostituisce il gruppo precedente.
+- File P7M demo, interfaccia in 14 lingue e tema chiaro e scuro.
+- Riapertura offline al termine dell'installazione del service worker durante
+  la prima visita online, anche se il parser e il file demo non sono ancora
+  stati usati.
+- Apertura dei `.p7m` dal file manager sulla PWA installata in Chromium desktop
+  con File Handling e ricezione dal menu Condividi sulla PWA installata nei
+  browser che supportano Web Share Target.
 
 Non esiste un limite di dimensione imposto dall'applicazione. La dimensione
 gestibile dipende dalla memoria disponibile nel browser.
 
 ## Privacy
 
-Lettura, estrazione e anteprima avvengono sul dispositivo, in un Web Worker. Il
-contenuto e il nome dei file non vengono inviati al server.
+L'estrazione avviene in un Web Worker. L'anteprima, gli allegati e la creazione
+degli ZIP sono elaborati dal browser sul dispositivo. I normali percorsi di
+apertura non inviano al server contenuto o nomi dei file.
+
+Il service worker intercetta la condivisione e trasferisce il file alla pagina
+in locale usando un token monouso. Se la richiesta Web Share Target arriva a
+Cloudflare perché il service worker non la intercetta, il Worker scarta il corpo
+senza leggerlo o salvarlo e reindirizza alla pagina con un avviso.
 
 Quando il browser è online, l'app registra soltanto uno dei due eventi anonimi
 `opened` o `failed` nei log del Worker. Ogni riga contiene il solo tipo di
-evento: nessun nome, contenuto, formato, dimensione o identificatore del file.
+evento. I log delle metriche escludono nome, contenuto, formato, dimensione e
+identificatore del file.
 Non usa cookie e non invia metriche offline.
 
 ## Formati
 
 | Contenuto estratto | Comportamento |
 | --- | --- |
-| PDF | Anteprima nel visualizzatore PDF del browser e download |
-| XML | Anteprima testuale e download |
-| PNG, JPEG, GIF | Anteprima immagine e download |
-| Altro | Download come file `.bin` |
+| PDF | Visualizzatore nativo su desktop, apertura in una nuova scheda su mobile e download. Metadati non compressi quando leggibili. |
+| XML | Anteprima formattata o originale, copia del testo originale e download. |
+| PNG, JPEG, GIF, WebP | Anteprima immagine e download. |
+| HTML, SVG, JSON, TXT, RTF | Anteprima come testo semplice e download. |
+| TIFF, ZIP, OOXML (DOCX, XLSX, PPTX), ODT | Download con l'estensione riconosciuta. |
+| Altro | Download come file `.bin`. |
+
+Per una fattura FatturaPA l'app legge in locale i dati presenti nell'XML,
+mostra un riepilogo non verificato e permette di scaricare gli allegati
+incorporati in Base64. Il download conserva l'XML originale. L'app
+non converte XML in PDF.
 
 ## Sviluppo locale
 
@@ -61,8 +80,10 @@ Il server di sviluppo Astro è disponibile all'indirizzo mostrato nel terminale.
 Comandi principali:
 
 ```sh
-pnpm test       # test di estrazione sui campioni reali
+pnpm test       # test di estrazione, anteprima XML e Worker Cloudflare
+pnpm lint       # controlli Biome su src/, scripts/ e test/
 pnpm build      # test, controllo Astro, build e verifica SEO dell'HTML generato
+pnpm test:e2e   # test Playwright su Chromium dopo pnpm build
 pnpm check:seo  # verifica SEO di dist/ dopo una build
 pnpm check:https # GET pubblici: verifica redirect HTTP→HTTPS, senza account
 pnpm preview    # anteprima locale della build
@@ -70,19 +91,32 @@ pnpm types      # rigenera i tipi Cloudflare
 pnpm wrangler dev
 ```
 
+Per eseguire i test Playwright in locale, installare Chromium con
+`pnpm exec playwright install chromium`. La CI in
+`.github/workflows/ci.yml` esegue lint, build e test Playwright sulle pull
+request e sui push a `main`.
+
 ## Architettura
 
-- `src/components/ReaderPage.astro` contiene la pagina e il flusso client;
+- `src/components/ReaderPage.astro` contiene la pagina statica e il modello
+  delle schede documento;
+- `src/client/` gestisce interazione, anteprime, XML e connessione al Web Worker
+  del parser;
 - `src/i18n.ts` è la fonte unica per lingue, route e testi;
 - `src/site.ts` definisce l'origine canonica per Astro, sitemap e JSON-LD;
 - `src/pages/index.astro` e `src/pages/[lang]/[slug].astro` generano le route;
 - `src/workers/p7m.worker.ts` esegue il parsing fuori dal thread principale;
 - `src/lib/unpack-p7m.ts` estrae le buste PKCS#7 con `node-forge`;
 - `src/lib/p7m.ts` riconosce il contenuto, genera i nomi e legge i metadati PDF;
-- `public/service-worker.js` gestisce la cache offline;
-- `src/worker.ts` serve gli asset su Cloudflare e riceve le sole metriche
-  anonime;
-- `test/p7m.test.ts` verifica l'estrazione usando i due file in `samples/`.
+- `src/lib/zip.ts` riconosce i contenuti basati su ZIP e crea lo ZIP dei
+  documenti aperti;
+- `astro.config.mjs` genera durante la build l'elenco di pagine e asset da
+  mettere in cache, inclusi Web Worker e demo. `public/service-worker.js`
+  precarica tali risorse all'installazione e gestisce la condivisione locale;
+- `src/worker.ts` registra le metriche anonime, gestisce il ripiego
+  per `POST /share-target` e applica intestazioni di sicurezza, tra cui CSP e
+  `nosniff`, agli asset serviti attraverso il Worker;
+- `test/` copre anche i due campioni reali in `samples/`;
 - `scripts/check-seo.mjs` controlla pagine canoniche, hreflang, schema, FAQ e
   immagini nella build;
 - `src/pages/404.astro` offre il ritorno allo strumento, con noindex e status
@@ -142,18 +176,20 @@ Dopo `pnpm build`, controllare:
 
 1. entrambi i file P7M in `samples/`;
 2. un file non valido e un file vuoto;
-3. apertura multipla, cambio file e reset;
-4. layout desktop e mobile;
-5. riapertura offline dopo una prima visita online.
+3. apertura multipla, trascinamento, incolla, chiusura di una scheda e ZIP
+   dei documenti rimasti;
+4. anteprima XML e apertura e download di un PDF su mobile;
+5. riapertura offline dopo una prima visita online con service worker attivo,
+   senza aprire prima alcun file.
 
 ## Pubblicazione
 
 La produzione gira su Cloudflare Workers all'indirizzo
-[p7mreader.eu](https://p7mreader.eu). I push aggiornano soltanto il codice
-sorgente: il workflow `.github/workflows/release.yml` esegue test e build,
-carica una Worker Version e la porta al 100% esclusivamente quando viene
-pubblicata una GitHub Release il cui tag corrisponde alla versione in
-`package.json`. Le route Cloudflare restano gestite separatamente e non vengono
-riscritte durante ogni release.
+[p7mreader.eu](https://p7mreader.eu). La pubblicazione di una GitHub Release
+attiva `.github/workflows/release.yml`. Il workflow verifica che il tag
+corrisponda alla versione in `package.json` e che la versione compaia nel
+changelog, esegue la build e promuove la Worker Version al 100%. Lo stesso
+workflow può essere avviato manualmente per un tag compatibile. Le route
+Cloudflare sono gestite separatamente.
 
 Le modifiche pubblicate sono documentate in [CHANGELOG.md](CHANGELOG.md).
