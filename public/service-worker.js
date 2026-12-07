@@ -1,42 +1,27 @@
-const cacheName = "p7m-reader-v10";
+const cacheVersion = /* __PRECACHE_VERSION__ */ "dev";
+const localePages = /* __PRECACHE_LOCALES__ */ [];
+const astroAssets = /* __PRECACHE_ASSETS__ */ [];
+const versionedManifest = /* __PRECACHE_MANIFEST__ */ "/manifest.webmanifest";
+const cacheName = `p7m-reader-${cacheVersion}`;
 const sharedFileKey = (token) => `/__shared-p7m/${token}`;
 const sharedFileParam = "shared-p7m";
-const localePages = [
-  "/de/p7m-datei-oeffnen/",
-  "/pt-br/abrir-arquivo-p7m/",
-  "/id/buka-file-p7m/",
-  "/vi/mo-file-p7m/",
-  "/es/abrir-archivo-p7m/",
-  "/ja/p7m-file-open/",
-  "/it/apri-file-p7m/",
-  "/pt/abrir-ficheiro-p7m/",
-  "/fr/ouvrir-fichier-p7m/",
-  "/nl/p7m-bestand-openen/",
-  "/pl/otworz-plik-p7m/",
-  "/uk/vidkryty-fail-p7m/",
-  "/ru/otkryt-fail-p7m/",
-];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(cacheName).then(async (cache) => {
-      const page = await fetch("/");
-      const html = await page.clone().text();
-      const assets = [
-        ...html.matchAll(/(?:src|href)="(\/[^"]+)"/g),
-        ...html.matchAll(/new URL\("(\/[^"]+)"/g),
-      ].map((match) => match[1]);
-      await cache.put("/", page);
-      await cache.addAll([...new Set([
+    caches.open(cacheName).then((cache) =>
+      cache.addAll([...new Set([
+        "/",
         "/manifest.webmanifest",
+        versionedManifest,
         "/icon.svg",
+        "/apple-touch-icon.png",
         "/icon-192.png",
         "/icon-512.png",
         "/icon-maskable-512.png",
         ...localePages,
-        ...assets,
-      ])]);
-    }),
+        ...astroAssets,
+      ])]),
+    ),
   );
   self.skipWaiting();
 });
@@ -74,11 +59,15 @@ self.addEventListener("fetch", (event) => {
   event.respondWith(
     fetch(event.request)
       .then((response) => {
-        const copy = response.clone();
-        caches.open(cacheName).then((cache) => cache.put(event.request, copy));
+        if (response.ok && response.type === "basic") {
+          const copy = response.clone();
+          event.waitUntil(caches.open(cacheName)
+            .then((cache) => cache.put(event.request, copy))
+            .catch(() => {}));
+        }
         return response;
       })
-      .catch(() => caches.match(event.request)),
+      .catch(async () => (await caches.match(event.request)) ?? Response.error()),
   );
 });
 

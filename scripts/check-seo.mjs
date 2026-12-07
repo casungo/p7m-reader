@@ -1,16 +1,24 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { locales } from "../src/i18n.ts";
 import { site } from "../src/site.ts";
 
 const read = (path) => readFileSync(join("dist", path), "utf8");
-const decode = (text) => text.replace(/&(?:amp|quot|#39|lt|gt);/g, (entity) => ({
-  "&amp;": "&", "&quot;": '"', "&#39;": "'", "&lt;": "<", "&gt;": ">",
-})[entity]);
-const attributes = (tag) => Object.fromEntries(
-  [...tag.matchAll(/([\w:-]+)="([^"]*)"/g)].map(([, key, value]) => [key, decode(value)]),
-);
+const decode = (text) =>
+  text.replace(
+    /&(?:amp|quot|#39|lt|gt);/g,
+    (entity) =>
+      ({
+        "&amp;": "&",
+        "&quot;": '"',
+        "&#39;": "'",
+        "&lt;": "<",
+        "&gt;": ">",
+      })[entity],
+  );
+const attributes = (tag) =>
+  Object.fromEntries([...tag.matchAll(/([\w:-]+)="([^"]*)"/g)].map(([, key, value]) => [key, decode(value)]));
 const expectedUrls = locales.map(({ path }) => `${site}${path}`);
 const sitemap = read("sitemap.xml");
 const sitemapEntries = [...sitemap.matchAll(/<url>(.*?)<\/url>/gs)].map(([, entry]) => entry);
@@ -19,6 +27,21 @@ assert.ok(read("robots.txt").includes(`Sitemap: ${site}/sitemap.xml`));
 const hosting = JSON.parse(readFileSync("wrangler.jsonc", "utf8"));
 assert.ok(hosting.routes.some(({ pattern, custom_domain }) => pattern === new URL(site).hostname && custom_domain));
 assert.equal(hosting.assets.not_found_handling, "404-page");
+
+const serviceWorker = read("service-worker.js");
+assert.doesNotMatch(serviceWorker, /__PRECACHE_[A-Z]+__/, "Unreplaced service worker build placeholder");
+const emittedAssets = readdirSync(join("dist", "_astro"));
+for (const pattern of [/^p7m\.worker-.+\.js$/, /^comune-ceva\.pdf\..+\.p7m$/]) {
+  const filenames = emittedAssets.filter((name) => pattern.test(name));
+  assert.ok(filenames.length, `Missing build asset matching ${pattern}`);
+  for (const filename of filenames) {
+    const path = `/_astro/${filename}`;
+    assert.ok(serviceWorker.includes(JSON.stringify(path)), `Service worker does not precache ${path}`);
+  }
+}
+for (const { path } of locales) {
+  assert.ok(serviceWorker.includes(JSON.stringify(path)), `Service worker does not precache ${path}`);
+}
 
 for (const locale of locales) {
   const url = `${site}${locale.path}`;
@@ -72,12 +95,14 @@ for (const locale of locales) {
   assert.equal(page.description, locale.copy.metaDescription);
   assert.equal(app.offers.price, "0");
   assert.ok(app.isAccessibleForFree);
-  assert.deepEqual(app.inLanguage, locales.map(({ code }) => code));
+  assert.deepEqual(
+    app.inLanguage,
+    locales.map(({ code }) => code),
+  );
   assert.equal(faq.mainEntity.length, locale.copy.faqs.length);
 
   // Check visible HTML, excluding JSON, JavaScript and templates used after opening a file.
-  const body = html.match(/<body\b[^>]*>(.*?)<\/body>/s)[1]
-    .replace(/<(script|template)\b[^>]*>.*?<\/\1>/gs, "");
+  const body = html.match(/<body\b[^>]*>(.*?)<\/body>/s)[1].replace(/<(script|template)\b[^>]*>.*?<\/\1>/gs, "");
   assert.equal((body.match(/<h1\b/g) ?? []).length, 1);
   assert.ok(decode(body).includes(locale.copy.heroTitle));
   assert.ok(decode(body).includes(locale.copy.intro));
@@ -88,13 +113,15 @@ for (const locale of locales) {
     assert.ok(decode(body).includes(answer), `${locale.code}: missing visible answer`);
   }
   for (const step of locale.copy.steps) {
-    for (const part of step.split("|")) assert.ok(decode(body).includes(part), `${locale.code}: missing visible instruction`);
+    for (const part of step.split("|"))
+      assert.ok(decode(body).includes(part), `${locale.code}: missing visible instruction`);
   }
   for (const [tag] of body.matchAll(/<a\b[^>]*>/g)) {
     const href = attributes(tag).href;
     if (!href) continue;
     const target = new URL(href, url);
-    if (target.hostname === new URL(site).hostname) assert.equal(target.protocol, "https:", `${locale.code}: HTTP navigation link`);
+    if (target.hostname === new URL(site).hostname)
+      assert.equal(target.protocol, "https:", `${locale.code}: HTTP navigation link`);
   }
   for (const alternate of locales) assert.ok(body.includes(`href="${alternate.path}"`));
 }
@@ -102,8 +129,15 @@ for (const locale of locales) {
 const errorPage = read("404.html");
 assert.match(errorPage, /name="robots" content="noindex,follow"/);
 assert.ok(!sitemap.includes(`${site}/404`));
-const htmlPaths = (directory = "") => readdirSync(join("dist", directory), { withFileTypes: true })
-  .flatMap((entry) => entry.isDirectory() ? htmlPaths(join(directory, entry.name))
-    : entry.name.endsWith(".html") ? [join(directory, entry.name)] : []);
+const htmlPaths = (directory = "") =>
+  readdirSync(join("dist", directory), { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory()
+      ? htmlPaths(join(directory, entry.name))
+      : entry.name.endsWith(".html")
+        ? [join(directory, entry.name)]
+        : [],
+  );
 assert.deepEqual(htmlPaths().sort(), ["404.html", ...locales.map(({ path }) => `${path.slice(1)}index.html`)].sort());
-console.log(`SEO checks passed for ${locales.length} canonical pages, social assets and the noindex 404 page.`);
+console.log(
+  `SEO checks passed for ${locales.length} canonical pages, social assets and the noindex 404 page. Service worker precache checks passed.`,
+);

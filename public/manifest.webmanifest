@@ -1,7 +1,7 @@
 {
   "name": "P7M Reader",
   "short_name": "P7M Reader",
-  "description": "Leggi ed estrai file P7M localmente, senza upload.",
+  "description": "Open and extract P7M files locally in your browser, with no upload.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
