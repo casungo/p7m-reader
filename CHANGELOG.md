@@ -9,6 +9,15 @@
 - Aggiunge una pagina 404 con collegamenti allo strumento, mantenendo lo status di errore e l’esclusione dall’indice.
 - Aggiorna la cache PWA per le nuove pagine e documenta i dati Search Console e il redirect HTTP→HTTPS ancora da applicare nella configurazione Cloudflare.
 
+### English
+
+- Improves titles, descriptions, instructions and FAQs for opening P7M files and extracting PDF or XML, with a demo file example on the Italian page.
+- Updates link previews with 1200×630 PNG images and sharing metadata in English and Italian.
+- Completes the interface copy in all 14 languages, including error messages and accessible descriptions.
+- Uses a common origin for canonical URLs, hreflang links and the sitemap, and checks the generated HTML during the build.
+- Adds a 404 page that links back to the reader, retains HTTP 404 and stays out of the search index.
+- Updates the offline cache for the new pages and documents Search Console findings and the pending HTTP-to-HTTPS redirect in Cloudflare.
+
 ## 1.4.2 - 2026-08-24
 
 - Rende più sicuro il passaggio dei file P7M dal menu Condividi usando un token monouso invece di una chiave condivisa fissa.

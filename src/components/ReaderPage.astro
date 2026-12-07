@@ -119,7 +119,7 @@ const structuredData = {
   </head>
   <body>
     <header class="app-header">
-      <a class="brand" href="/">
+      <a class="brand" href={locale.path}>
         <img src="/icon.svg" alt="" width="42" height="42" />
         <span><strong>P7M Reader</strong><small>p7mreader.eu</small></span>
       </a>
@@ -139,7 +139,7 @@ const structuredData = {
           <div class="release-card">
             <strong>{copy.versionLabel} {release.version}</strong>
             <small>{release.date}</small>
-            {locale.code === "it" && <ul>{release.changes.map((change) => <li>{change}</li>)}</ul>}
+            <ul>{release.changes.map((change) => <li>{change}</li>)}</ul>
             <a href="https://github.com/casungo/p7m-reader/releases">{copy.allReleases}</a>
           </div>
         </details>
@@ -164,6 +164,7 @@ const structuredData = {
           aria-label={copy.choose}
           multiple
         />
+        <p id="status" role="status" aria-live="polite"></p>
         <section class="viewer-empty" id="drop-zone" aria-label={copy.choose}>
           <div class="empty-layout">
             <div class="empty-content">
@@ -180,7 +181,8 @@ const structuredData = {
           </div>
           <span class="empty-download" aria-disabled="true">{copy.download}</span>
         </section>
-        <p id="status" role="status" aria-live="polite"></p>
+        <div class="drop-overlay" hidden><span>{copy.dropOverlay}</span></div>
+        <div class="batch-bar" hidden><button type="button"></button><span role="status"></span></div>
         <section id="results" aria-label={copy.results}></section>
       </section>
 
@@ -251,270 +253,9 @@ const structuredData = {
 
     <script is:inline id="page-copy" type="application/json" set:html={JSON.stringify({ copy, locale: locale.code })} />
     <script>
-      import {
-        detectP7mContent,
-        extractedName,
-        formatFileSize,
-        readPdfMetadata,
-        type P7mCertificate,
-      } from "../lib/p7m";
+      import { initReader } from "../client/reader";
 
-      type WorkerReply = {
-        bytes?: ArrayBuffer;
-        certificates?: P7mCertificate[];
-        error?: string;
-      };
-
-      const page = JSON.parse(document.querySelector("#page-copy")!.textContent!) as {
-        copy: import("../i18n").Copy;
-        locale: string;
-      };
-      const copy = page.copy;
-      const input = document.querySelector<HTMLInputElement>("#file")!;
-      const dropZone = document.querySelector<HTMLElement>("#drop-zone")!;
-      const status = document.querySelector<HTMLElement>("#status")!;
-      const results = document.querySelector<HTMLElement>("#results")!;
-      const template = document.querySelector<HTMLTemplateElement>("#result-template")!;
-      const demoButton = document.querySelector<HTMLButtonElement>(".demo-file")!;
-      const objectUrls: string[] = [];
-      const sharedP7mToken = new URLSearchParams(location.hash.slice(1)).get("shared-p7m");
-
-      const track = (event: "opened" | "failed") => {
-        if (navigator.onLine) navigator.sendBeacon?.(`/metrics/${event}`);
-      };
-
-      const certificateDate = new Intl.DateTimeFormat(page.locale);
-      const documentDate = new Intl.DateTimeFormat(page.locale, {
-        dateStyle: "medium",
-        timeStyle: "short",
-      });
-
-      const unpackFile = (file: File) =>
-        new Promise<Required<Pick<WorkerReply, "bytes" | "certificates">>>((resolve, reject) => {
-          const worker = new Worker(
-            new URL("../workers/p7m.worker.ts", import.meta.url),
-            { type: "module" },
-          );
-          worker.addEventListener("message", ({ data }: MessageEvent<WorkerReply>) => {
-            worker.terminate();
-            if (data.error || !data.bytes || !data.certificates) {
-              reject(new Error(data.error || "P7M_READ_ERROR"));
-            } else {
-              resolve({ bytes: data.bytes, certificates: data.certificates });
-            }
-          });
-          worker.addEventListener("error", () => {
-            worker.terminate();
-            reject(new Error("P7M_PROCESSING_ERROR"));
-          });
-          file.arrayBuffer()
-            .then((bytes) => worker.postMessage(bytes, [bytes]))
-            .catch((error) => {
-              worker.terminate();
-              reject(error);
-            });
-        });
-
-      const renderFile = async (file: File) => {
-        if (!file.name.toLowerCase().endsWith(".p7m")) {
-          throw new Error(copy.extension);
-        }
-        if (!file.size) throw new Error(copy.empty);
-        const { bytes: buffer, certificates } = await unpackFile(file);
-        const bytes = new Uint8Array(buffer);
-        const content = detectP7mContent(bytes);
-        const name = extractedName(file.name, content.ext);
-        const url = URL.createObjectURL(new Blob([buffer], { type: content.type }));
-        objectUrls.push(url);
-
-        const card = template.content.firstElementChild!.cloneNode(true) as HTMLElement;
-        card.querySelector<HTMLElement>(".filename")!.textContent = name;
-        card.querySelector<HTMLElement>(".file-summary")!.textContent =
-          `${copy.container} · ${content.ext.toUpperCase()} · ${formatFileSize(file.size, page.locale)}`;
-        const metadata = content.type === "application/pdf" ? readPdfMetadata(bytes) : {};
-        const properties = [
-          [copy.properties[0], file.lastModified ? documentDate.format(file.lastModified) : ""],
-          [copy.properties[1], metadata.author],
-          [copy.properties[2], metadata.created ? documentDate.format(metadata.created) : ""],
-          [copy.properties[3], metadata.modified ? documentDate.format(metadata.modified) : ""],
-          [copy.properties[4], metadata.creator],
-          [copy.properties[5], metadata.producer],
-          [copy.properties[6], metadata.dimensions],
-        ].filter((property): property is [string, string] => Boolean(property[1]));
-        card.querySelector<HTMLElement>(".file-properties")!.replaceChildren(
-          ...properties.map(([label, value]) => {
-            const wrapper = document.createElement("div");
-            const term = document.createElement("dt");
-            const detail = document.createElement("dd");
-            term.textContent = label;
-            detail.textContent = value;
-            wrapper.append(term, detail);
-            return wrapper;
-          }),
-        );
-        const download = card.querySelector<HTMLAnchorElement>(".download")!;
-        download.href = url;
-        download.download = name;
-        card.querySelector<HTMLElement>(".signer-count")!.textContent = String(certificates.length);
-
-        const signers = card.querySelector<HTMLElement>(".signers")!;
-        signers.replaceChildren(
-          ...(certificates.length
-            ? certificates.map((certificate) => {
-                const item = document.createElement("p");
-                item.textContent = certificate.name || copy.signerUnknown;
-                return item;
-              })
-            : [Object.assign(document.createElement("p"), { textContent: copy.noCertificate })]),
-        );
-        const validity = card.querySelector<HTMLElement>(".certificate-validity")!;
-        validity.replaceChildren(
-          ...(certificates.length
-            ? certificates.map((certificate) => {
-                const item = document.createElement("p");
-                item.textContent = `${certificateDate.format(new Date(certificate.notBefore))}–${certificateDate.format(new Date(certificate.notAfter))}`;
-                return item;
-              })
-            : [Object.assign(document.createElement("p"), { textContent: copy.unavailable })]),
-        );
-
-        const preview = card.querySelector<HTMLElement>(".preview")!;
-        if (content.type === "application/pdf") {
-          const frame = document.createElement("iframe");
-          frame.src = url;
-          frame.title = copy.preview.replace("{name}", name);
-          preview.append(frame);
-        } else if (content.type.startsWith("image/")) {
-          const image = document.createElement("img");
-          image.src = url;
-          image.alt = copy.preview.replace("{name}", name);
-          preview.append(image);
-        } else if (content.type === "application/xml") {
-          const code = document.createElement("pre");
-          code.textContent = new TextDecoder().decode(bytes);
-          preview.append(code);
-        } else {
-          const note = document.createElement("p");
-          note.className = "no-preview";
-          note.textContent = copy.noPreview;
-          preview.append(note);
-        }
-
-        results.append(card);
-        track("opened");
-      };
-
-      const friendlyError = (error: unknown) => {
-        const message = error instanceof Error ? error.message : "";
-        if (message === copy.extension || message === copy.empty) return message;
-        if (message === "P7M_TOO_MANY_NESTED_SIGNATURES") return copy.nestedSignatures;
-        if (message === "P7M_NO_EMBEDDED_DOCUMENT") return copy.noDocument;
-        return copy.invalid;
-      };
-
-      const openFiles = async (files: File[]) => {
-        objectUrls.splice(0).forEach(URL.revokeObjectURL);
-        results.replaceChildren();
-        dropZone.hidden = true;
-        status.textContent = (files.length === 1 ? copy.opening : copy.openingMany)
-          .replace("{count}", String(files.length));
-
-        let failures = 0;
-        for (const file of files) {
-          try {
-            await renderFile(file);
-          } catch (error) {
-            failures++;
-            track("failed");
-            const item = document.createElement("p");
-            item.className = "file-error";
-            item.textContent = `${file.name}: ${friendlyError(error)}`;
-            results.append(item);
-          }
-        }
-
-        status.textContent = failures
-          ? (failures === 1 ? copy.failed : copy.failedMany).replace("{count}", String(failures))
-          : "";
-        if (failures === files.length) {
-          input.value = "";
-          dropZone.hidden = false;
-        }
-      };
-
-      const reset = () => {
-        objectUrls.splice(0).forEach(URL.revokeObjectURL);
-        input.value = "";
-        results.replaceChildren();
-        status.textContent = "";
-        dropZone.hidden = false;
-      };
-
-      input.addEventListener("change", () => input.files && openFiles([...input.files]));
-      demoButton.addEventListener("click", async () => {
-        try {
-          const response = await fetch(
-            new URL("../../samples/comune-ceva.pdf.p7m", import.meta.url),
-          );
-          if (!response.ok) throw new Error();
-          await openFiles([
-            new File([await response.blob()], "comune-ceva.pdf.p7m", {
-              type: "application/pkcs7-mime",
-              lastModified: 0,
-            }),
-          ]);
-        } catch {
-          status.textContent = copy.demoError;
-        }
-      });
-      document.querySelector(".theme-toggle")?.addEventListener("click", () => {
-        const theme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-        document.documentElement.dataset.theme = theme;
-        localStorage.setItem("theme", theme);
-      });
-      results.addEventListener("click", (event) => {
-        if ((event.target as Element).closest(".clear")) reset();
-      });
-      dropZone.addEventListener("dragover", (event) => {
-        event.preventDefault();
-        dropZone.classList.add("dragging");
-      });
-      dropZone.addEventListener("dragleave", () => dropZone.classList.remove("dragging"));
-      dropZone.addEventListener("drop", (event) => {
-        event.preventDefault();
-        dropZone.classList.remove("dragging");
-        if (event.dataTransfer?.files.length) openFiles([...event.dataTransfer.files]);
-      });
-
-      type LaunchQueueWindow = Window & {
-        launchQueue?: {
-          setConsumer(consumer: (params: {
-            files: Array<{ getFile(): Promise<File> }>;
-          }) => void): void;
-        };
-      };
-      (window as LaunchQueueWindow).launchQueue?.setConsumer(async ({ files }) => {
-        if (files.length) await openFiles(await Promise.all(files.map((handle) => handle.getFile())));
-      });
-
-      if ("serviceWorker" in navigator) {
-        navigator.serviceWorker.addEventListener("message", ({ data }) => {
-          if (data?.type === "shared-p7m") {
-            openFiles([new File([data.bytes], data.name, { type: data.mime })]);
-          }
-        });
-        addEventListener("load", async () => {
-          const registration = await navigator.serviceWorker.register("/service-worker.js");
-          await navigator.serviceWorker.ready;
-          if (sharedP7mToken) {
-            (navigator.serviceWorker.controller || registration.active)?.postMessage({
-              type: "take-shared-p7m",
-              token: sharedP7mToken,
-            });
-            history.replaceState(null, "", location.pathname);
-          }
-        });
-      }
+      initReader();
     </script>
   </body>
 </html>
